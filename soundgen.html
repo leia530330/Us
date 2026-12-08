@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>声音生成器 — 生物音素材调试（悉悉索索 / 嘬嘬嘬）</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #141414; color: #e8e6df;
+      font-family: system-ui, "Microsoft YaHei", sans-serif;
+      padding: 24px; max-width: 720px; margin: 0 auto;
+      line-height: 1.6;
+    }
+    h1 { font-size: 18px; font-weight: 500; margin-bottom: 4px; }
+    .hint { color: #888780; font-size: 12px; margin-bottom: 20px; }
+    .card {
+      background: #1d1d1d; border: 1px solid #333;
+      border-radius: 12px; padding: 18px 20px; margin-bottom: 18px;
+    }
+    .card h2 { font-size: 15px; font-weight: 500; margin-bottom: 2px; color: #9fe1cb; }
+    .card.suck h2 { color: #f0997b; }
+    .desc { color: #888780; font-size: 12px; margin-bottom: 14px; }
+    .row { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+    .row label { width: 92px; font-size: 13px; color: #b4b2a9; flex: none; }
+    .row input[type=range] { flex: 1; accent-color: #5dcaa5; }
+    .card.suck input[type=range] { accent-color: #d85a30; }
+    .row .val { width: 64px; text-align: right; font-size: 12px; color: #e8e6df; font-variant-numeric: tabular-nums; flex: none; }
+    .btns { display: flex; gap: 8px; margin-top: 12px; }
+    button {
+      background: #2a2a2a; color: #e8e6df; border: 1px solid #444;
+      border-radius: 8px; padding: 7px 14px; font-size: 13px; cursor: pointer;
+    }
+    button:hover { background: #383838; }
+    button.playing { background: #0f6e56; border-color: #5dcaa5; }
+    .status { color: #888780; font-size: 12px; margin-top: 8px; min-height: 16px; }
+  </style>
+</head>
+
+<body>
+  <h1>声音生成器 — 生物音素材调试</h1>
+  <div class="hint">
+    纯 Web Audio 合成，无素材依赖，双击直接打开即可用（file:// 也能跑）。
+    调到满意的质感后「导出 WAV」拿 4 秒片段，放进 assets 供生物音层颗粒化播放。
+  </div>
+
+  <!-- ============ 悉悉索索 ============ -->
+  <div class="card rustle">
+    <h2>① 悉悉索索（枯叶/纸屑摩擦质感）</h2>
+    <div class="desc">高通噪声的泊松随机碎粒流——密度越高越像群体爬动。</div>
+    <div class="row"><label>密度</label><input type="range" id="ru-rate" min="2" max="30" step="0.5" value="10"><span class="val" id="ru-rate-v"></span></div>
+    <div class="row"><label>粒长</label><input type="range" id="ru-dur" min="15" max="120" step="1" value="45"><span class="val" id="ru-dur-v"></span></div>
+    <div class="row"><label>中心频率</label><input type="range" id="ru-freq" min="800" max="8000" step="50" value="3200"><span class="val" id="ru-freq-v"></span></div>
+    <div class="row"><label>明亮度</label><input type="range" id="ru-q" min="0.5" max="8" step="0.1" value="2.0"><span class="val" id="ru-q-v"></span></div>
+    <div class="row"><label>音量</label><input type="range" id="ru-gain" min="0" max="1" step="0.01" value="0.5"><span class="val" id="ru-gain-v"></span></div>
+    <div class="btns">
+      <button id="ru-play">播放</button>
+      <button id="ru-random">随机</button>
+      <button id="ru-export">导出 4s WAV</button>
+    </div>
+    <div class="status" id="ru-status"></div>
+  </div>
+
+  <!-- ============ 嘬嘬嘬 ============ -->
+  <div class="card suck">
+    <h2>② 嘬嘬嘬（细弱偏尖的嘬吸质感）</h2>
+    <div class="desc">短促滑音正弦 + 高频click——滑音深度和尖锐度决定"水感"。</div>
+    <div class="row"><label>速度</label><input type="range" id="su-rate" min="1" max="20" step="0.5" value="6"><span class="val" id="su-rate-v"></span></div>
+    <div class="row"><label>基频</label><input type="range" id="su-freq" min="600" max="4000" step="20" value="1800"><span class="val" id="su-freq-v"></span></div>
+    <div class="row"><label>滑音深度</label><input type="range" id="su-glide" min="0" max="1" step="0.01" value="0.5"><span class="val" id="su-glide-v"></span></div>
+    <div class="row"><label>尖锐度</label><input type="range" id="su-sharp" min="0" max="1" step="0.01" value="0.4"><span class="val" id="su-sharp-v"></span></div>
+    <div class="row"><label>音量</label><input type="range" id="su-gain" min="0" max="1" step="0.01" value="0.5"><span class="val" id="su-gain-v"></span></div>
+    <div class="btns">
+      <button id="su-play">播放</button>
+      <button id="su-random">随机</button>
+      <button id="su-export">导出 4s WAV</button>
+    </div>
+    <div class="status" id="su-status"></div>
+  </div>
+
+  <script>
+    "use strict";
+
+    // ============================================================
+    // 公共：采样率、噪声源、WAV 编码、泊松调度
+    // ============================================================
+    const SR = 44100;
+
+    function makeNoiseBuffer(ctx) {
+      const buf = ctx.createBuffer(2, SR, SR); // 1s 白噪声循环用
+      for (let ch = 0; ch < 2; ch++) {
+        const d = buf.getChannelData(ch);
+        for (let i = 0; i < SR; i++) d[i] = Math.random() * 2 - 1;
+      }
+      return buf;
+    }
+
+    // 泊松点过程：到下一次事件的时间
+    function poissonNext(rate) {
+      return -Math.log(1 - Math.random()) / rate;
+    }
+
+    function encodeWav(audioBuffer) {
+      const numCh = audioBuffer.numberOfChannels;
+      const len = audioBuffer.length;
+      const bytes = 44 + len * numCh * 2;
+      const ab = new ArrayBuffer(bytes);
+      const view = new DataView(ab);
+      function str(off, s) { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); }
+      str(0, "RIFF"); view.setUint32(4, bytes - 8, true); str(8, "WAVE");
+      str(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true);
+      view.setUint16(22, numCh, true); view.setUint32(24, audioBuffer.sampleRate, true);
+      view.setUint32(28, audioBuffer.sampleRate * numCh * 2, true);
+      view.setUint16(32, numCh * 2, true); view.setUint16(34, 16, true);
+      str(36, "data"); view.setUint32(40, len * numCh * 2, true);
+      const chans = [];
+      for (let ch = 0; ch < numCh; ch++) chans.push(audioBuffer.getChannelData(ch));
+      let off = 44;
+      for (let i = 0; i < len; i++) {
+        for (let ch = 0; ch < numCh; ch++) {
+          const v = Math.max(-1, Math.min(1, chans[ch][i]));
+          view.setInt16(off, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+          off += 2;
+        }
+      }
+      return new Blob([ab], { type: "audio/wav" });
+    }
+
+    function downloadWav(buffer, filename) {
+      const url = URL.createObjectURL(encodeWav(buffer));
+      const a = document.createElement("a");
+      a.href = url; a.download = filename; a.click();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+    }
+
+    let actx = null;
+    let noiseBuf = null;
+    function getCtx() {
+      if (!actx) {
+        actx = new (window.AudioContext || window.webkitAudioContext)();
+        noiseBuf = makeNoiseBuffer(actx);
+      }
+      if (actx.state === "suspended") actx.resume();
+      return actx;
+    }
+
+    // ============================================================
+    // ① 悉悉索索：噪声碎粒（bandpass 短包络，泊松触发）
+    // ============================================================
+    // 单粒：噪声 → bandpass(freq±30%) → 包络(attack 3ms / decay dur)
+    function rustleBurst(ctx, dest, noise, t, p) {
+      const src = ctx.createBufferSource();
+      src.buffer = noise;
+      src.loop = true;
+      src.playbackRate.value = 0.8 + Math.random() * 0.4;
+      const f = p.freq * (0.7 + Math.random() * 0.6);
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.value = f;
+      bp.Q.value = p.q;
+      const g = ctx.createGain();
+      const dur = p.dur / 1000;
+      const peak = Math.max(0.0002, p.gain * (0.6 + Math.random() * 0.4));
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(peak, t + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      let out = g;
+      if (ctx.createStereoPanner) {
+        const pan = ctx.createStereoPanner();
+        pan.pan.value = Math.random() * 1.2 - 0.6;
+        g.connect(pan); out = pan;
+      }
+      src.connect(bp); bp.connect(g); out.connect(dest);
+      src.start(t); src.stop(t + dur + 0.02);
+    }
+
+    // 悉悉索索实时调度器：50ms tick + 0.2s lookahead，泊松间隔
+    const rustle = { playing: false, next: 0, timer: null };
+    function rustleParams() {
+      return {
+        rate: parseFloat(document.getElementById("ru-rate").value),
+        dur: parseFloat(document.getElementById("ru-dur").value),
+        freq: parseFloat(document.getElementById("ru-freq").value),
+        q: parseFloat(document.getElementById("ru-q").value),
+        gain: parseFloat(document.getElementById("ru-gain").value),
+      };
+    }
+    function rustleTick() {
+      const ctx = actx;
+      const p = rustleParams();
+      while (rustle.next < ctx.currentTime + 0.2) {
+        const t = Math.max(rustle.next, ctx.currentTime + 0.005);
+        rustleBurst(ctx, ctx.destination, noiseBuf, t, p);
+        rustle.next += poissonNext(p.rate);
+      }
+    }
+    function rustleToggle() {
+      const btn = document.getElementById("ru-play");
+      if (rustle.playing) {
+        clearInterval(rustle.timer);
+        rustle.playing = false;
+        btn.textContent = "播放"; btn.classList.remove("playing");
+      } else {
+        const ctx = getCtx();
+        rustle.next = ctx.currentTime + 0.05;
+        rustle.timer = setInterval(rustleTick, 50);
+        rustle.playing = true;
+        btn.textContent = "停止"; btn.classList.add("playing");
+      }
+    }
+
+    // ============================================================
+    // ② 嘬嘬嘬：短促滑音正弦 + 高频 click（泊松触发）
+    // ============================================================
+    // 单嘬：f0 → 快速上滑 → 回落；尖锐度混入 3kHz+ 噪声 click
+    function suckChirp(ctx, dest, noise, t, p) {
+      const f0 = p.freq * (0.85 + Math.random() * 0.3);
+      const dur = 0.05 + Math.random() * 0.04;
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(f0 * (1 - 0.25 * p.glide), t);
+      osc.frequency.exponentialRampToValueAtTime(f0 * (1 + 0.5 * p.glide), t + dur * 0.5);
+      osc.frequency.exponentialRampToValueAtTime(f0 * (1 - 0.1 * p.glide), t + dur);
+      const g = ctx.createGain();
+      const peak = Math.max(0.0002, p.gain * (0.7 + Math.random() * 0.3));
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(peak, t + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      let out = g;
+      if (ctx.createStereoPanner) {
+        const pan = ctx.createStereoPanner();
+        pan.pan.value = Math.random() * 1.2 - 0.6;
+        g.connect(pan); out = pan;
+      }
+      osc.connect(g); out.connect(dest);
+      osc.start(t); osc.stop(t + dur + 0.02);
+      // click：极短噪声暴（尖锐度控制混入量）
+      if (p.sharp > 0.01) {
+        const nsrc = ctx.createBufferSource();
+        nsrc.buffer = noise;
+        nsrc.loop = true;
+        const hp = ctx.createBiquadFilter();
+        hp.type = "highpass"; hp.frequency.value = 3000;
+        const ng = ctx.createGain();
+        ng.gain.setValueAtTime(peak * p.sharp * 0.6, t);
+        ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.012);
+        nsrc.connect(hp); hp.connect(ng); ng.connect(dest);
+        nsrc.start(t); nsrc.stop(t + 0.02);
+      }
+    }
+
+    const suck = { playing: false, next: 0, timer: null };
+    function suckParams() {
+      return {
+        rate: parseFloat(document.getElementById("su-rate").value),
+        freq: parseFloat(document.getElementById("su-freq").value),
+        glide: parseFloat(document.getElementById("su-glide").value),
+        sharp: parseFloat(document.getElementById("su-sharp").value),
+        gain: parseFloat(document.getElementById("su-gain").value),
+      };
+    }
+    function suckTick() {
+      const ctx = actx;
+      const p = suckParams();
+      while (suck.next < ctx.currentTime + 0.2) {
+        const t = Math.max(suck.next, ctx.currentTime + 0.005);
+        suckChirp(ctx, ctx.destination, noiseBuf, t, p);
+        suck.next += poissonNext(p.rate);
+      }
+    }
+    function suckToggle() {
+      const btn = document.getElementById("su-play");
+      if (suck.playing) {
+        clearInterval(suck.timer);
+        suck.playing = false;
+        btn.textContent = "播放"; btn.classList.remove("playing");
+      } else {
+        const ctx = getCtx();
+        suck.next = ctx.currentTime + 0.05;
+        suck.timer = setInterval(suckTick, 50);
+        suck.playing = true;
+        btn.textContent = "停止"; btn.classList.add("playing");
+      }
+    }
+
+    // ============================================================
+    // 离线渲染导出（4s，同一套合成函数复用）
+    // ============================================================
+    function exportWav(kind) {
+      const dur = 4;
+      const octx = new OfflineAudioContext(2, SR * dur, SR);
+      const noise = makeNoiseBuffer(octx);
+      const idPrefix = kind === "rustle" ? "ru" : "su";
+      const p = {};
+      const keys = kind === "rustle" ? ["rate", "dur", "freq", "q", "gain"] : ["rate", "freq", "glide", "sharp", "gain"];
+      keys.forEach(function (k) {
+        p[k] = parseFloat(document.getElementById(idPrefix + "-" + k).value);
+      });
+      // 泊松预排 4s 事件
+      let t = 0.05;
+      while (t < dur - 0.2) {
+        if (kind === "rustle") rustleBurst(octx, octx.destination, noise, t, p);
+        else suckChirp(octx, octx.destination, noise, t, p);
+        t += poissonNext(p.rate);
+      }
+      const statusEl = document.getElementById(idPrefix + "-status");
+      statusEl.textContent = "渲染中…";
+      octx.startRendering().then(function (rendered) {
+        downloadWav(rendered, (kind === "rustle" ? "rustle" : "suck") + "_4s.wav");
+        statusEl.textContent = "已导出 " + Math.round(dur) + "s WAV（浏览器默认下载位置）";
+        setTimeout(function () { statusEl.textContent = ""; }, 4000);
+      });
+    }
+
+    // ============================================================
+    // UI 绑定：滑杆数值显示 / 随机 / 按钮
+    // ============================================================
+    function bindSlider(id, fmt) {
+      const el = document.getElementById(id);
+      const out = document.getElementById(id + "-v");
+      function upd() { out.textContent = fmt(parseFloat(el.value)); }
+      el.addEventListener("input", upd);
+      upd();
+      return el;
+    }
+
+    const sliders = {
+      "ru-rate": function (v) { return v.toFixed(1) + "/s"; },
+      "ru-dur": function (v) { return v.toFixed(0) + "ms"; },
+      "ru-freq": function (v) { return (v / 1000).toFixed(1) + "kHz"; },
+      "ru-q": function (v) { return "Q" + v.toFixed(1); },
+      "ru-gain": function (v) { return (v * 100).toFixed(0) + "%"; },
+      "su-rate": function (v) { return v.toFixed(1) + "/s"; },
+      "su-freq": function (v) { return (v / 1000).toFixed(2) + "kHz"; },
+      "su-glide": function (v) { return (v * 100).toFixed(0) + "%"; },
+      "su-sharp": function (v) { return (v * 100).toFixed(0) + "%"; },
+      "su-gain": function (v) { return (v * 100).toFixed(0) + "%"; },
+    };
+    Object.keys(sliders).forEach(function (id) { bindSlider(id, sliders[id]); });
+
+    const RANGES = {
+      "ru-rate": [2, 30], "ru-dur": [15, 120], "ru-freq": [800, 8000],
+      "ru-q": [0.5, 8], "ru-gain": [0.2, 0.9],
+      "su-rate": [1, 20], "su-freq": [600, 4000], "su-glide": [0, 1],
+      "su-sharp": [0, 1], "su-gain": [0.2, 0.9],
+    };
+    function randomize(prefix, keys) {
+      keys.forEach(function (k) {
+        const id = prefix + "-" + k;
+        const r = RANGES[id];
+        const el = document.getElementById(id);
+        // 对数感受的参数用对数随机（频率/密度），线性参数直接均匀
+        const logLike = (k === "freq" || k === "rate");
+        const v = logLike
+          ? Math.exp(Math.log(r[0]) + Math.random() * (Math.log(r[1]) - Math.log(r[0])))
+          : r[0] + Math.random() * (r[1] - r[0]);
+        el.value = logLike ? (k === "rate" ? Math.round(v * 2) / 2 : Math.round(v / 50) * 50) : v;
+        el.dispatchEvent(new Event("input"));
+      });
+    }
+
+    document.getElementById("ru-play").addEventListener("click", rustleToggle);
+    document.getElementById("su-play").addEventListener("click", suckToggle);
+    document.getElementById("ru-random").addEventListener("click", function () {
+      randomize("ru", ["rate", "dur", "freq", "q", "gain"]);
+    });
+    document.getElementById("su-random").addEventListener("click", function () {
+      randomize("su", ["rate", "freq", "glide", "sharp", "gain"]);
+    });
+    document.getElementById("ru-export").addEventListener("click", function () { exportWav("rustle"); });
+    document.getElementById("su-export").addEventListener("click", function () { exportWav("suck"); });
+  </script>
+</body>
+
+</html>
